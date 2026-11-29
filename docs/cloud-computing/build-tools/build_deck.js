@@ -174,7 +174,7 @@ function bullets(s, items, x, y, w, h, size = 16) {
   ], 0.9, 2.4, 5.5, 4.1, 15);
   card(s, 6.8, 1.75, 5.95, 4.9, 'Serverless secret boundary', '', PURPLE);
   bullets(s, [
-    'Anything inside an APK can be extracted, so no secret ships in the app',
+    'Anything inside an APK can be extracted, so no server secret ships in the app',
     'Gemini key, LiveKit signing secret, face API key live only in edge functions',
     'verify_jwt = true: gateway rejects calls with no session (401) before our code runs',
     'Public QR resolver returns only columns marked safe, via a SECURITY DEFINER function',
@@ -265,7 +265,7 @@ function bullets(s, items, x, y, w, h, size = 16) {
     s.addText(n, { x: 7.75, y, w: 1.9, h: 1.07, fontFace: HEAD, fontSize: 30, bold: true, color: i === 0 ? GREEN : NAVY, valign: 'middle', margin: 0 });
     s.addText(l, { x: 9.7, y, w: 2.95, h: 1.07, fontFace: BODY, fontSize: 14, color: INK, valign: 'middle', margin: 0 });
   });
-  s.addNotes('Speaker: Siddhant. We measured the live deployment from Pune. Warm requests take between 128 and 368 milliseconds; the first request is slower because of the TLS handshake and function cold start. Volunteers never feel this because every write goes to the phone first. On the right: the unit test suite passes, unauthenticated access is refused by the live database and functions, all four edge functions are deployed, and no secret is shipped inside the app.');
+  s.addNotes('Speaker: Siddhant. We measured the live deployment from Pune. Warm requests take between 128 and 368 milliseconds; the first request is slower because of the TLS handshake and function cold start. Volunteers never feel this because every write goes to the phone first. On the right: the unit test suite passes, unauthenticated access is refused by the live database and functions, all four edge functions are deployed, and our scan of the built APK found none of the server secrets inside it; only the public anon key ships, by design.');
 }
 
 /* 12. Lessons + close ------------------------------------------------- */

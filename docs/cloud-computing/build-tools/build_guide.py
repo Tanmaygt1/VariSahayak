@@ -218,7 +218,7 @@ script("Pavan", 7, "Cloud security", "1 min", [
     "We wrote 81 row-level security policies in PostgreSQL. Each request carries the user's JWT, and "
     "the database decides row by row what that user may see. We tested this on the live project: an "
     "anonymous read of incidents is refused with 401.",
-    "Second, anything inside an APK can be extracted, so no secret ships in the app. The Gemini key, "
+    "Second, anything inside an APK can be extracted, so no server secret ships in the app. The Gemini key, "
     "the LiveKit signing secret and the face API key live only inside edge functions, and the gateway "
     "rejects any call without a valid login before our code even runs.",
 ])
