@@ -160,6 +160,8 @@ android {
         buildConfigField("String", "SUPABASE_ANON_KEY", "\"${secret("SUPABASE_ANON_KEY")}\"")
         buildConfigField("boolean", "HAS_FIREBASE", "$hasFirebaseConfig")
         buildConfigField("String", "LIVEKIT_URL", "\"$livekitUrl\"")
+        // Optional face-bridge edge function in a separate project. Empty = use process-face.
+        buildConfigField("String", "FACE_BRIDGE_URL", "\"${secret("FACE_BRIDGE_URL")}\"")
 
         manifestPlaceholders["googleMapsApiKey"] = secret("GOOGLE_MAPS_API_KEY")
 

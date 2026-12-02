@@ -10,7 +10,7 @@
 $ErrorActionPreference = "Stop"
 $Here = Split-Path -Parent $MyInvocation.MyCommand.Path
 $Repo = Resolve-Path (Join-Path $Here "..\..")
-$ProjectRef = "mcfyagznoaujiehmcyju"
+$ProjectRef = "zyxhmcggvbivpyagromj"   # varisahayak-face project hosting face-bridge
 $Port = 8080
 
 # The API key the process-face function sends; read from the app's git-ignored .env.
@@ -49,8 +49,11 @@ $cfLog = Join-Path $logs "cloudflared.log"
 if (Test-Path $cfLog) { Remove-Item $cfLog }
 $cfExe = (Get-Command cloudflared -ErrorAction SilentlyContinue).Source
 if (-not $cfExe) { $cfExe = "${env:ProgramFiles(x86)}\cloudflared\cloudflared.exe" }
+# cloudflared prints the tunnel address to stderr; capture it there. (A --logfile argument
+# breaks on this repository's path, which contains a space.)
 $cf = Start-Process -FilePath $cfExe -PassThru -NoNewWindow `
-    -ArgumentList "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port", "--logfile", $cfLog
+    -ArgumentList "tunnel", "--no-autoupdate", "--url", "http://127.0.0.1:$Port" `
+    -RedirectStandardError $cfLog -RedirectStandardOutput (Join-Path $logs "cloudflared.out.log")
 $url = $null
 for ($i = 0; $i -lt 60 -and -not $url; $i++) {
     Start-Sleep -Seconds 1
@@ -62,7 +65,7 @@ for ($i = 0; $i -lt 60 -and -not $url; $i++) {
 if (-not $url) { Write-Host "Tunnel did not come up; see $cfLog"; Stop-Process $svc.Id; exit 1 }
 Write-Host "Public address: $url"
 
-Write-Host "Pointing Supabase process-face at it..."
+Write-Host "Pointing the face-bridge function at it..."
 $envFile = Join-Path $env:TEMP "face-secrets.env"
 Set-Content -Path $envFile -Value "FACE_API_URL=$url`nFACE_API_KEY=$ApiKey" -Encoding ascii
 try {

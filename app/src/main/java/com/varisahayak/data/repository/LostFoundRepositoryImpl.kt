@@ -1,6 +1,7 @@
 package com.varisahayak.data.repository
 
 import android.util.Log
+import com.varisahayak.BuildConfig
 import com.varisahayak.core.common.AppError
 import com.varisahayak.core.common.Clock
 import com.varisahayak.core.common.DispatcherProvider
@@ -47,6 +48,9 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.Json
+import java.net.HttpURLConnection
+import java.net.URL
 import android.util.Base64
 import java.util.UUID
 import javax.inject.Inject
@@ -234,6 +238,53 @@ class LostFoundRepositoryImpl @Inject constructor(
      * Every failure is swallowed into a status. Nothing here can fail a report — the report
      * was saved before this ran and stays matchable on its other attributes either way.
      */
+    /**
+     * Sends a photograph for server-side face processing.
+     *
+     * When FACE_BRIDGE_URL is configured the request goes to the `face-bridge` function, which
+     * checks this user's session against our own Auth and reads/writes the report under their
+     * RLS, exactly like `process-face`. Any failure there falls back to `process-face`, so a
+     * missing or sleeping bridge leaves the app behaving as it did before.
+     */
+    private suspend fun processFace(request: FaceProcessingRequest): FaceProcessingDto {
+        val bridge = BuildConfig.FACE_BRIDGE_URL
+        val token = supabase.auth.currentSessionOrNull()?.accessToken
+        if (bridge.isNotBlank() && token != null) {
+            try {
+                return postJson(bridge, token, faceJson.encodeToString(FaceProcessingRequest.serializer(), request))
+            } catch (cancellation: CancellationException) {
+                throw cancellation
+            } catch (error: Exception) {
+                Log.d(TAG, "Face bridge unavailable, using process-face: ${error.message}")
+            }
+        }
+        val response = supabase.functions.invoke("process-face") {
+            contentType(ContentType.Application.Json)
+            setBody(request)
+        }
+        return response.body<FaceProcessingDto>()
+    }
+
+    private fun postJson(url: String, token: String, body: String): FaceProcessingDto {
+        val connection = URL(url).openConnection() as HttpURLConnection
+        try {
+            connection.requestMethod = "POST"
+            connection.connectTimeout = 15_000
+            // Enrol + match on a CPU face service can take a while on a cold start.
+            connection.readTimeout = 100_000
+            connection.doOutput = true
+            connection.setRequestProperty("Content-Type", "application/json")
+            connection.setRequestProperty("Authorization", "Bearer $token")
+            connection.outputStream.use { it.write(body.toByteArray(Charsets.UTF_8)) }
+            val code = connection.responseCode
+            if (code !in 200..299) throw IllegalStateException("face-bridge HTTP $code")
+            val text = connection.inputStream.bufferedReader().use { it.readText() }
+            return faceJson.decodeFromString(FaceProcessingDto.serializer(), text)
+        } finally {
+            connection.disconnect()
+        }
+    }
+
     override suspend fun submitPhotoForMatching(
         clientId: String,
     ): Outcome<FaceMatchStatus> = withContext(dispatchers.io) {
@@ -276,14 +327,7 @@ class LostFoundRepositoryImpl @Inject constructor(
             // and the function would reject the whole request.
             val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
 
-            val response = supabase.functions.invoke("process-face") {
-                contentType(ContentType.Application.Json)
-                setBody(
-                    FaceProcessingRequest(report_client_id = clientId, image = encoded),
-                )
-            }
-
-            response.body<FaceProcessingDto>()
+            processFace(FaceProcessingRequest(report_client_id = clientId, image = encoded))
         } catch (cancellation: CancellationException) {
             throw cancellation
         } catch (error: Exception) {
@@ -866,6 +910,9 @@ private fun LostFoundReport.matches(criteria: AttributeSearch): Boolean {
  * the two would mean uploading the same photograph twice over a field connection to learn
  * one extra thing. One upload, both answers.
  */
+/** Tolerant reader for face-bridge responses; extra fields from a newer function are ignored. */
+private val faceJson = Json { ignoreUnknownKeys = true }
+
 @Serializable
 private data class FaceProcessingRequest(
     val report_client_id: String,

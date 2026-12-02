@@ -1,0 +1,4 @@
+project_id = "varisahayak-face"
+
+[functions.face-bridge]
+verify_jwt = false
