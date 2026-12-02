@@ -147,14 +147,15 @@ para("If an examiner remembers one sentence, it should be this: we put each job 
      "vision on a VM, and the first copy of every incident on the phone.", italic=True, color=NAVY)
 
 doc.add_heading("2. Who presents what", level=1)
-para("Target length: 11–12 minutes plus a 3-minute demo. The deck has 12 slides and the same script "
-     "is in each slide's speaker notes.")
+para("Target length: about 11 minutes plus a 3-minute demo. The deck has 12 slides and tells the story of the "
+     "app feature by feature; each feature slide shows a real screen on the left and the cloud service behind it on "
+     "the right. The same script is in each slide's speaker notes.")
 table(["Speaker", "Slides", "Topic", "Time"],
-      [["Tanmay Chaudhari", "1–3", "Opening, problem, solution overview", "3 min"],
-       ["Rohan Kokatare", "4–6", "Why cloud (NIST), architecture, service models", "3 min"],
-       ["Pavan Mundhe", "7–9", "Security (RLS, secrets), offline sync, compute placement & AI", "3 min"],
-       ["Siddhant Gaikwad", "10–12", "IaaS & voice, results, lessons, Q&A", "3 min"],
-       ["Tanmay (driver)", "Demo", "Live app + Supabase dashboard", "3 min"]],
+      [["Tanmay Chaudhari", "1–3", "Opening, the problem, meet the app", "2.5 min"],
+       ["Rohan Kokatare", "4–6", "Life of an incident, offline reporting, responder matching", "3 min"],
+       ["Pavan Mundhe", "7–9", "Live map & security, Lost & Found / SOS Bridge, team radio", "3 min"],
+       ["Siddhant Gaikwad", "10–12", "Architecture, results, lessons, Q&A", "3 min"],
+       ["Tanmay (driver)", "Demo", "Live app on the phone + Supabase dashboard", "3 min"]],
       [1.5, 0.7, 3.3, 0.7])
 
 # ------------------------------------------------------------------ script
@@ -162,109 +163,12 @@ doc.add_heading("3. Full script", level=1)
 para("Read it a few times, then say it in your own words. Do not read from the slide.", italic=True,
      color=MUTED)
 
-script("Tanmay", 1, "Title", "30 s", [
-    "Good morning. We are presenting VARI Sahayak, our cloud computing project.",
-    "It is an Android app for the people who look after pilgrims during the Pandharpur Wari, and almost "
-    "the entire back end is rented from cloud providers instead of being run on our own servers.",
-    "I will introduce the problem, Rohan will explain the architecture, Pavan will cover the design "
-    "decisions, and Siddhant will show our results.",
-])
-script("Tanmay", 2, "The problem", "1 min", [
-    "The Wari moves several lakh pilgrims along a fixed route for about three weeks. Today the people "
-    "helping them coordinate by phone call, and that fails in four ways.",
-    "A volunteer who sees a medical emergency does not know which doctor is nearest or free. The mobile "
-    "network fails exactly where the crowd is densest. Many pilgrims do not carry a smartphone at all. "
-    "And organisers have no live picture of what is happening.",
-    "The last line on the slide is why this is a cloud project. The load is seasonal: three heavy weeks, "
-    "then almost nothing. Owning servers for that makes no sense. Renting them on demand does.",
-])
-script("Tanmay", 3, "Our solution", "1 min", [
-    "This is the life of one incident. A volunteer reports it, and it is saved on the phone first, so it "
-    "works with no signal. The priority engine ranks it: an SOS is always critical. The database picks "
-    "the best responder. That responder gets a push notification and the case is tracked until it is "
-    "resolved.",
-    "Six roles use the same app, and the database, not the app, decides what each role can see.",
-    "For pilgrims without phones we built the SOS Bridge: a volunteer scans a QR tag for them. We also "
-    "have face-based Lost and Found and a push-to-talk radio. Over to Rohan.",
-], cue="hand over to Rohan")
-script("Rohan", 4, "Why cloud", "1 min", [
-    "NIST defines cloud computing through five essential characteristics, and our project uses all five.",
-    "On-demand self-service: we created the entire back end from the command line. Broad network access: "
-    "any Android phone over plain HTTPS. Resource pooling: the database, functions and voice server are "
-    "shared, multi-tenant services. Rapid elasticity: they scale with the crowd, not with our hardware. "
-    "Measured service: we pay for what we use, which is almost nothing outside the Wari season.",
-])
-script("Rohan", 5, "Architecture", "1 min 15 s", [
-    "On the left is the Android app. It has its own offline database called Room.",
-    "In the middle is Supabase, our main managed back end. It gives us authentication with JWT tokens, "
-    "an automatic REST API over PostgreSQL, realtime updates over WebSocket, the database itself with "
-    "23 tables, and four serverless edge functions.",
-    "On the right are services from other providers: Gemini for AI, a Google Compute Engine VM for face "
-    "matching, LiveKit Cloud for voice, and Firebase and Google Maps.",
-    "Look at the purple arrows. The phone never talks to Gemini or the face server directly. Only the "
-    "edge functions do, because they hold the secret keys.",
-], cue="point at the purple arrows")
-script("Rohan", 6, "Service models", "1 min", [
-    "We used every cloud service model, each for a reason. Our rule was: rent the most managed option "
-    "that works, and go lower only when forced.",
-    "Backend-as-a-Service is the default: Supabase. Function-as-a-Service is only for code that must "
-    "hold a secret or call another cloud. We dropped to Infrastructure-as-a-Service once, for face "
-    "matching, because it needs OpenCV, model weights and memory that a function cannot give. "
-    "Specialised things like AI and voice we consume as Software-as-a-Service. Over to Pavan.",
-], cue="hand over to Pavan")
-script("Pavan", 7, "Cloud security", "1 min", [
-    "In the cloud our API is public. Anyone can call it with the app's public key. So security cannot "
-    "live inside the app.",
-    "We wrote 81 row-level security policies in PostgreSQL. Each request carries the user's JWT, and "
-    "the database decides row by row what that user may see. We tested this on the live project: an "
-    "anonymous read of incidents is refused with 401.",
-    "Second, anything inside an APK can be extracted, so no server secret ships in the app. The Gemini key, "
-    "the LiveKit signing secret and the face API key live only inside edge functions, and the gateway "
-    "rejects any call without a valid login before our code even runs.",
-])
-script("Pavan", 8, "Offline-first sync", "1 min", [
-    "This is the mobile cloud computing part. The cloud is our system of record, but we never need it at "
-    "the moment of reporting.",
-    "The phone creates an ID, saves the incident in Room and shows it instantly. A background WorkManager "
-    "job waits for the network and uploads it with an upsert on that ID. Because the ID was fixed on "
-    "the phone, retrying ten times still creates exactly one row. Failed uploads back off "
-    "exponentially, starting at 30 seconds.",
-    "Realtime streams changes back over WebSocket, and after every reconnect the app re-fetches, so "
-    "nothing is lost. In CAP terms we choose availability and accept eventual consistency.",
-])
-script("Pavan", 9, "Compute placement", "1 min", [
-    "Two placement decisions. Matching a responder means scoring every available responder: role, "
-    "skills, area, organisation, distance and current workload. Instead of pulling all that data into a "
-    "function, the scoring runs as SQL inside the database. Move the code to the data, not the data to "
-    "the code.",
-    "Gemini is an optional cloud service. It is called after the incident is saved, its answer is "
-    "checked against a schema, and it can only raise a priority, never lower it. If Gemini is down, the "
-    "system still works exactly as specified. Siddhant will continue.",
-], cue="hand over to Siddhant")
-script("Siddhant", 10, "IaaS and voice", "1 min", [
-    "Face matching for Lost and Found uses RetinaFace to find faces and Facenet to compare them. That "
-    "needs heavy libraries, so it runs in a Docker container on a Google Compute Engine VM, our "
-    "Infrastructure-as-a-Service layer. Embeddings are stored in MongoDB Atlas, separate from pilgrim "
-    "records, and a human always confirms a match.",
-    "For the radio we first ran LiveKit ourselves on a VM and had to open three firewall ports. We then "
-    "moved to LiveKit Cloud, which gave us TLS and removed all of that upkeep. That is a small IaaS-to-SaaS "
-    "migration of its own.",
-])
-script("Siddhant", 11, "Results", "1 min", [
-    "We measured the live deployment from Pune. Warm requests complete in 128 to 368 milliseconds. The "
-    "first request is slower, up to about 0.9 seconds, because of the TLS handshake and function cold "
-    "start. Users never wait for it, because every write goes to the phone first.",
-    f"The Android project builds cleanly and {TESTS} unit tests pass. Unauthenticated access is refused "
-    "by the live database and functions, all four edge functions are live, and when we unpacked the APK we found "
-    "none of the server secrets inside it.",
-])
-script("Siddhant", 12, "Lessons and future scope", "1 min", [
-    "Our biggest lesson: the managed services needed no maintenance at all, while our single VM was the "
-    "only thing that ever went down. That is the practical difference between IaaS and BaaS.",
-    "Next we would move face matching to Cloud Run for autoscaling and TLS, pin the database to the "
-    "Mumbai region, and add an SMS fallback for areas with no data.",
-    "Thank you. We are happy to take questions.",
-])
+import json
+CUES = {3: "hand over to Rohan", 6: "hand over to Pavan", 9: "hand over to Siddhant",
+        11: "switch to the phone for the live demo"}
+for item in json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "script.json"), encoding="utf-8")):
+    script(item["speaker"], item["slide"], item["title"], item["minutes"],
+           [ln.replace("{TESTS}", str(TESTS)) for ln in item["lines"]], cue=CUES.get(item["slide"]))
 
 # ------------------------------------------------------------------ demo
 doc.add_heading("4. Live demo plan (3 minutes)", level=1)

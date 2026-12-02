@@ -1,0 +1,60 @@
+[
+  {"slide": 1, "speaker": "Tanmay", "title": "Title", "minutes": "30 s", "lines": [
+    "Good morning. We are presenting VARI Sahayak, an Android app that helps volunteers, police, doctors and NGOs look after pilgrims on the Pandharpur Wari.",
+    "We built it as a cloud project: the app on the phone is the only thing we wrote that runs on our own hardware. Everything behind it is rented from cloud providers.",
+    "I will show you the problem and the app, Rohan and Pavan will walk through its features and the cloud service behind each one, and Siddhant will open up the architecture and our results."
+  ]},
+  {"slide": 2, "speaker": "Tanmay", "title": "The problem", "minutes": "1 min", "lines": [
+    "The Wari moves several lakh pilgrims along a fixed route for about three weeks. Today the people helping them coordinate by phone call, and that fails in four ways.",
+    "A volunteer who sees a medical emergency does not know which doctor is nearest or free. The network fails exactly where the crowd is densest. Many pilgrims do not carry a smartphone. And organisers have no live picture.",
+    "And notice the shape of the load: three very heavy weeks, then almost nothing. Buying servers for that makes no sense. Renting them on demand does. That is why we built it on the cloud."
+  ]},
+  {"slide": 3, "speaker": "Tanmay", "title": "Meet VARI Sahayak", "minutes": "1 min", "lines": [
+    "These are real screenshots from the app running on our phone against the live cloud back end.",
+    "On the left is a responder's home screen: one tap to report, one tap for SOS, and live counts of open cases. In the middle is the report form, and on the right the live map with every open incident and the positions of the palkhis.",
+    "Six roles use the same app, it speaks English, Marathi and Hindi, and it keeps working with no signal. Rohan will now follow one incident through the system."
+  ]},
+  {"slide": 4, "speaker": "Rohan", "title": "Life of an incident", "minutes": "1 min", "lines": [
+    "This is what happens to one incident, and under each step is the cloud service that does the work.",
+    "A volunteer reports it, and the first copy is saved on the phone. When there is a network it is uploaded to Supabase, our managed PostgreSQL database. A serverless function asks Gemini for a second opinion on priority. The database itself picks the best responder. Firebase pushes a notification, and every screen watching that incident updates in real time until it is resolved.",
+    "So the phone holds the first copy, and the cloud does everything after that."
+  ]},
+  {"slide": 5, "speaker": "Rohan", "title": "Report anywhere, even offline", "minutes": "1 min", "lines": [
+    "The first feature is reporting. A volunteer picks what is happening, types a line, and submits. Location and a photo help, but neither is required.",
+    "The cloud part is how we sync. The phone gives the incident an ID and saves it in its own database straight away, so it shows even in airplane mode. A background job uploads it when the network returns, using an upsert on that ID, so retrying ten times still creates exactly one row in the cloud.",
+    "In CAP terms we choose availability: people can always report, and the data becomes consistent when the network comes back."
+  ]},
+  {"slide": 6, "speaker": "Rohan", "title": "The right responder, automatically", "minutes": "1 min", "lines": [
+    "Next, matching. A responder marks themselves Available, and the system picks the most suitable one for each incident.",
+    "The scoring looks at role, skills, area, organisation, distance and current workload. Instead of pulling every responder's data into a function, the score is calculated as SQL inside the cloud database. We move the code to the data, not the data to the code.",
+    "Gemini, which is a cloud AI service, can suggest a higher priority, but it can never lower one, and an SOS is always critical. If Gemini is down, the app works exactly the same. Over to Pavan."
+  ]},
+  {"slide": 7, "speaker": "Pavan", "title": "A live picture for everyone", "minutes": "1 min", "lines": [
+    "This is the live map. Every open incident, filtered by type, with the two palkhis tracked along the route.",
+    "Nobody has to refresh it. Supabase Realtime reads changes from the database and pushes them over a WebSocket to every phone that is watching. The map tiles come from Google Maps as a software service.",
+    "And each person sees only what their role allows. That rule is not in the app. It is enforced by 81 row-level security policies in the database, so even someone calling our API directly cannot read what they should not."
+  ]},
+  {"slide": 8, "speaker": "Pavan", "title": "Lost & Found and the SOS Bridge", "minutes": "1 min", "lines": [
+    "Two features for the most vulnerable pilgrims. Lost and Found: one volunteer photographs a missing person's picture, another photographs someone who has been found, and the system suggests possible matches. A human always confirms.",
+    "Face matching needs heavy deep-learning libraries that do not fit in a serverless function, so it runs in a Docker container on a Google Compute Engine virtual machine. That is the one place we chose Infrastructure-as-a-Service, and the only part we have to manage ourselves.",
+    "The SOS Bridge is for pilgrims without a phone. A volunteer scans a QR tag; the tag holds only a random code, and a cloud function looks that code up, and the incident goes through the same pipeline as any other."
+  ]},
+  {"slide": 9, "speaker": "Pavan", "title": "Team radio and motivation", "minutes": "45 s", "lines": [
+    "Teams also need to talk. The app has a push-to-talk radio with channels, built on LiveKit Cloud. We first ran our own voice server on a VM, then moved to the managed service, which gave us encryption and removed the upkeep.",
+    "Volunteers earn points and badges for each case they help resolve, which keeps them engaged over three tiring weeks. Siddhant will now show you what is under the hood."
+  ]},
+  {"slide": 10, "speaker": "Siddhant", "title": "Under the hood", "minutes": "1 min 15 s", "lines": [
+    "Here is the whole system on one page. On the left, the app. In the middle, Supabase, our main back end: login, an automatic REST API, real-time updates, the database, and four serverless functions. On the right, the other providers.",
+    "Each job is in the cloud layer that fits it. Back-end-as-a-service by default. Functions only where code must hold a secret, which is why the phone never talks to Gemini or the face server directly. A virtual machine only for face matching. And software services for AI, voice, push and maps."
+  ]},
+  {"slide": 11, "speaker": "Siddhant", "title": "Trust and results", "minutes": "1 min", "lines": [
+    "We measured the live deployment from Pune. Warm requests take 128 to 368 milliseconds; the first one is slower because of connection setup and function cold start. Users never wait on it, because every write goes to the phone first.",
+    "{TESTS} unit tests pass. Anonymous access is refused by the live database and functions. All four cloud functions are live. And when we unpacked the app, none of the server secrets were inside it.",
+    "Now we will show it to you live."
+  ]},
+  {"slide": 12, "speaker": "Siddhant", "title": "Lessons and next steps", "minutes": "45 s", "lines": [
+    "Our biggest lesson: the managed services needed no maintenance at all, while our single virtual machine was the only thing that ever went down.",
+    "Next we would move face matching to Cloud Run so it scales on its own, host the database in the Mumbai region, and add an SMS fallback for areas with no data.",
+    "Thank you. We are happy to take questions."
+  ]}
+]
