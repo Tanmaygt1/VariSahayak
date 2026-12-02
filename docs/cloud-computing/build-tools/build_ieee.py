@@ -300,9 +300,10 @@ add_rich(p, (
     "push-to-talk voice; and Gemini, Firebase Cloud Messaging and Google Maps are consumed as "
     "software services. The client is offline-first: an incident is written to an on-device "
     "database before the network is touched and is pushed to the cloud by an idempotent, "
-    "retrying background job. Authorisation lives in 81 PostgreSQL row-level security policies "
-    "rather than in the app, responder matching runs as a SQL function inside the database, and "
-    "every third-party secret is held by a serverless function so that none ships in the APK. "
+    "retrying background job. Access rules are enforced by 81 PostgreSQL row-level security "
+    "policies instead of app code, responder matching runs as a SQL function inside the database, "
+    "and server-side secrets such as the Gemini and LiveKit keys stay in serverless functions and "
+    "never ship in the APK. "
     "Measured from Pune, warm requests to the platform completed in 128-368 ms (median) and the "
     "first request to each endpoint cost 0.3-0.9 s. " + test_phrase), size=9, bold=True)
 
@@ -316,77 +317,76 @@ set_run_font(r, 9, True)
 
 # ================================================================= I. INTRODUCTION
 H1("Introduction")
-P("The Wari is a pilgrimage on foot from Alandi and Dehu to Pandharpur that runs for roughly three "
-  "weeks every monsoon. The people who keep it safe are spread thin along the route: volunteers "
-  "from many organisations, police stationed at choke points, medical camps every few kilometres, "
-  "and organisers who are trying to get an overall picture. When a pilgrim collapses, the volunteer "
-  "standing next to them usually has no way of knowing which doctor is nearest and free. They make "
-  "phone calls until somebody answers.")
-P("Three things make this hard to fix with an ordinary app. The network is unreliable, and it fails "
-  "precisely in dense crowds, which is where incidents happen. Many of the pilgrims who most need "
-  "help do not carry a smartphone. And the load is seasonal: the system has to cope with a few "
-  "weeks of heavy use and then sit almost idle for the rest of the year.")
-P("That last point is what pushed us towards the cloud. Buying and running servers for a three-week "
-  "event makes little sense, while the pay-per-use, on-demand model described by NIST {ref:nist} "
-  "and by Armbrust *et al.* {ref:armbrust} matches the load profile closely. We therefore built "
-  "VARI Sahayak so that the team writes only the mobile app, the database schema and a handful of "
-  "small functions, and rents everything else. The main contributions of this paper are:")
-BULLETS([
-    "a working multi-cloud architecture that combines Backend-as-a-Service, Function-as-a-Service, "
-    "Infrastructure-as-a-Service and Software-as-a-Service components, with a clear reason for each;",
-    "an offline-first synchronisation design in which the cloud is the eventual system of record "
-    "but never a precondition for capturing an incident;",
-    "a security model where authorisation is enforced inside the managed database and third-party "
-    "keys stay inside serverless functions;",
-    "measurements of the deployed system's latency and a discussion of what the managed services "
-    "did and did not take off our hands.",
-])
-P("Section II covers background and related work. Section III describes the architecture, "
-  "Section IV the cloud design decisions in detail, and Section V the implementation and "
-  "deployment. Section VI reports results, Section VII discusses limitations, and Section VIII "
-  "concludes.")
+P("The Wari is a walk of about 250 km from Alandi and Dehu to Pandharpur that takes roughly three "
+  "weeks every Ashadh. Many groups look after the pilgrims on the way: volunteers from different "
+  "mandals and NGOs, police at the choke points, medical camps set up every few kilometres, and "
+  "organisers who want to know what is happening along the whole route. Most of this still runs "
+  "over phone calls and messaging groups. If a pilgrim collapses near a dindi, the volunteer next "
+  "to them has no idea which doctor is closest or whether that doctor is already busy, so they "
+  "keep calling people until someone picks up.")
+P("We saw three problems with writing an ordinary client-server app for this. First, the mobile "
+  "network is weakest where the crowd is densest, and that is also where most incidents happen. "
+  "Second, many of the pilgrims who need help most, usually the elderly ones, do not carry a "
+  "smartphone. Third, the load is very uneven. The system is busy for about three weeks and then "
+  "almost unused for the other eleven months.")
+P("The third problem is why this became a cloud project. Owning servers for a three-week event "
+  "means paying for idle hardware most of the year, whereas on-demand, metered resources "
+  "{ref:nist}, {ref:armbrust} suit this kind of load well. We decided early that our team would "
+  "write the Android app, the SQL schema and a few small functions, and rent every other piece "
+  "from a provider. In this paper we describe the resulting architecture and why each part sits "
+  "in the service model it does (BaaS, FaaS, IaaS or SaaS); the offline-first sync scheme that "
+  "lets a volunteer record an incident with no signal at all; how we moved authorisation into the "
+  "database and kept third-party keys inside serverless functions; and the latency we measured on "
+  "the live deployment. We also note what the managed services saved us from doing, and what "
+  "they did not.")
 
 # ================================================================= II. BACKGROUND
 H1("Background and Related Work")
 H2("Cloud Service Models")
-P("The NIST definition {ref:nist} names three service models. Infrastructure-as-a-Service (IaaS) "
-  "rents virtual machines, storage and networks; Platform-as-a-Service (PaaS) rents a managed "
-  "runtime; Software-as-a-Service (SaaS) rents a finished application. Two newer categories sit "
-  "between them. Backend-as-a-Service (BaaS) packages the common parts of a mobile back end, such "
-  "as authentication, a database with an API, file storage and push, behind one SDK. "
-  "Function-as-a-Service (FaaS) runs short stateless functions on demand and bills per invocation. "
-  "Together these are usually called serverless computing {ref:berkeley}.")
+P("NIST {ref:nist} defines three service models. With IaaS the customer gets virtual machines, "
+  "disks and networks and manages everything above them; PaaS hands over a managed runtime; and "
+  "SaaS is a complete application used as it is. Two later terms are also useful here. "
+  "Backend-as-a-Service (BaaS) bundles what most mobile back ends need (sign-in, a database "
+  "exposed through an API, file storage, notifications) behind a single SDK. "
+  "Function-as-a-Service (FaaS) runs small stateless pieces of code when they are called and "
+  "charges per call. The two together are commonly referred to as serverless computing "
+  "{ref:berkeley}.")
 H2("Serverless Trade-offs")
 P("The Berkeley view of serverless {ref:berkeley} argues that it removes most operational work but "
   "brings limits on execution time, local state and start-up latency. Wang *et al.* measured the "
   "cold-start penalty on the major platforms {ref:coldstart}, and Hellerstein *et al.* warned that "
-  "moving data to stateless functions can be slow and expensive {ref:hellerstein}. Our design took "
-  "this second warning seriously: the data-heavy step, responder matching, runs inside the "
-  "database instead of in a function that would have to pull every responder row across the network.")
+  "moving data to stateless functions can be slow and expensive {ref:hellerstein}. We followed that "
+  "advice for responder matching, the one step in our system that reads many rows at once. It runs "
+  "as SQL inside the database (Section IV-E), so no function has to download the responder table "
+  "first.")
 H2("Mobile Cloud Computing and Disconnected Operation")
-P("Mobile cloud computing moves storage and computation from the handset into the cloud "
-  "{ref:dinh}. Its weak point is the radio link. Satyanarayanan *et al.* proposed nearby cloudlets "
-  "to hide wide-area latency {ref:cloudlet}, and fog computing pushes processing towards the "
-  "network edge for similar reasons {ref:fog}. We do not have edge hardware along the Wari route, so "
-  "we treat the phone itself as the edge. This follows the local-first principle of Kleppmann "
-  "*et al.* {ref:localfirst}: the local copy is primary and the cloud copy is a replica that catches "
-  "up. In CAP terms {ref:cap} the system picks availability during a partition and accepts "
-  "eventual consistency {ref:vogels} once the partition heals.")
+P("In mobile cloud computing the handset hands storage and computation off to remote servers "
+  "{ref:dinh}, and the wireless link becomes the bottleneck. Cloudlets {ref:cloudlet} and fog "
+  "nodes {ref:fog} deal with this by placing compute close to the user. There is no such hardware "
+  "along the Wari route, and installing any was outside our budget, so in our design the phone "
+  "itself plays the role of the edge node. This is close to the local-first idea of Kleppmann "
+  "*et al.* {ref:localfirst}, where the copy on the device is the primary one and the server copy "
+  "catches up later. Put in CAP terms {ref:cap}, we prefer availability while the network is "
+  "partitioned and accept that the cloud is only eventually consistent {ref:vogels} with the "
+  "phones.")
 H2("Gap Addressed")
-P("Existing crowd-management tools tend to be either dashboards for organisers that assume good "
-  "connectivity, or consumer SOS apps that assume the person in trouble has a phone. Neither fits "
-  "the Wari. VARI Sahayak targets the people already serving pilgrims, works without a signal, and "
-  "includes an assisted path for pilgrims with no phone at all.")
+P("Most crowd-management tools we looked at fall into two groups. One is the organiser dashboard, "
+  "which expects reliable connectivity in the control room and in the field. The other is the "
+  "personal SOS app, which expects the person in trouble to own a phone and be able to use it. On "
+  "the Wari both expectations often fail. Our app is meant for the volunteers and responders who "
+  "are already on the route, it keeps working without signal, and a volunteer can raise an "
+  "incident on behalf of a pilgrim who has no phone.")
 
 # ================================================================= III. ARCHITECTURE
 H1("System Architecture")
-P("Fig. 1 shows the deployed system. It has three tiers. The phone runs a native Kotlin app with "
-  "its own Room database. The middle tier is a single hosted Supabase project, which provides the "
-  "managed PostgreSQL database and the services built on it. The outer tier is a set of "
-  "specialised services from other providers, each used for one job.")
-FIG(arch_png, "Deployed multi-cloud architecture. Dashed outline: the managed Supabase project. "
-    "Italic tags give each component's service model. Edge functions are the only path from the "
-    "client to Gemini and the face-matching VM.")
+P("The deployed system is drawn in Fig. 1. On the phone there is a native Kotlin app with a local "
+  "Room (SQLite) database. Behind it is one hosted Supabase project, which gives us PostgreSQL and "
+  "the services Supabase runs on top of it: GoTrue for sign-in, PostgREST for the REST API, "
+  "Realtime, and edge functions. The last layer is a handful of services from other vendors, and "
+  "each of them does exactly one job for us (Table I).")
+FIG(arch_png, "Deployed architecture. The dashed box is the managed Supabase project and the "
+    "italic labels give the service model of each part. The client reaches Gemini and the "
+    "face-matching VM only through edge functions.")
 TABLE("Cloud Components and Their Service Models",
       ["Component", "Provider", "Model", "Role in VARI Sahayak"],
       [["PostgreSQL + PostgREST", "Supabase", "DBaaS", "System of record, REST API, RLS"],
@@ -399,61 +399,66 @@ TABLE("Cloud Components and Their Service Models",
        ["Gemini API", "Google", "SaaS", "Incident classification hints"],
        ["FCM, Maps", "Google", "SaaS", "Push notifications, map tiles"]],
       [1.0, 0.8, 0.45, 1.25])
-P("The split follows one rule: rent the most managed option that does the job, and drop down a "
-  "level only when something forces it. Most of the back end is BaaS. Four pieces of logic need to "
-  "hold a secret or call another service, so they became edge functions. Face matching needs "
-  "OpenCV, TensorFlow model weights and more memory and run time than an edge function allows, so it "
-  "runs in a Docker container {ref:docker} on a Compute Engine VM {ref:gce}, the only IaaS "
-  "component in the system.")
+P("Our working rule while building was to take the most managed option available and move down a "
+  "level only when we had a concrete reason. So most of the back end is plain BaaS with no server "
+  "code of ours at all. Four pieces of logic had to keep a secret or talk to a third party, and "
+  "those became edge functions. Face matching was the exception. DeepFace pulls in OpenCV and "
+  "TensorFlow, downloads its model weights on first start, and needs more memory and run time than "
+  "an edge function is given. It runs in a Docker container {ref:docker} on a Compute Engine VM "
+  "{ref:gce}, and that VM is the only IaaS piece in the system.")
 
 # ================================================================= IV. CLOUD DESIGN
 H1("Cloud Design Decisions")
 H2("Authorisation Inside the Managed Database")
-P("Because the Android app talks to PostgREST directly, any check made only in the app can be "
-  "skipped by anyone who calls the REST API with the public anon key. All access control is "
-  "therefore written as PostgreSQL row-level security (RLS) policies {ref:rls}. The schema has 23 "
-  "tables and 81 policies, covering six roles: volunteer, medical, police and NGO responder, "
-  "organiser and administrator. A volunteer sees the incidents they reported or were assigned; a "
-  "medical responder sees medical cases in their area; organisers see everything. Each request "
-  "carries the user's JWT {ref:jwt}, and Postgres evaluates the policies against the identity "
-  "inside it. The app's own role checks only decide which buttons to draw.")
-P("Two details turned out to matter. Every policy wraps `auth.uid()` in a sub-select so Postgres "
-  "evaluates it once per statement rather than once per row, and every column a policy filters on "
-  "is indexed. In addition, the Realtime service does not apply RLS to DELETE events, so rows that "
-  "hold pilgrim or medical data are never hard-deleted from published tables; they move to a "
-  "cancelled or resolved state instead.")
+P("The Android app calls PostgREST directly with the public anon key. Any permission check that "
+  "exists only in Kotlin code could be bypassed by someone calling the same REST endpoint with "
+  "curl. For this reason all access rules are written as PostgreSQL row-level security (RLS) "
+  "policies {ref:rls}. There are 23 tables and 81 policies, and they cover six roles (volunteer; "
+  "medical, police and NGO responder; organiser; administrator). For example, a volunteer can "
+  "read the incidents they reported or were assigned to, a medical responder can read medical "
+  "cases in their own area, and an organiser can read all of them. The user's JWT {ref:jwt} goes "
+  "with every request and Postgres checks the policies against the user ID and role inside it. "
+  "Role checks in the app are only used to decide which buttons to show.")
+P("We ran into two practical issues here. The first was speed: calling `auth.uid()` directly in a "
+  "policy makes Postgres evaluate it for each row, so we wrapped it in a sub-select (evaluated once "
+  "per statement) and indexed every column that a policy filters on. The second was less obvious. "
+  "Supabase Realtime does not apply RLS to DELETE events, so a delete would reach subscribers "
+  "without the usual check. Rows holding pilgrim or medical data are therefore never hard-deleted "
+  "from published tables; we move them to a cancelled or resolved status instead.")
 H2("Serverless Functions as a Secret Boundary")
-P("Anything compiled into an APK can be extracted from it, so a key inside the app is effectively "
-  "public. The four edge functions exist mostly to keep secrets on the server side. "
-  "`classify-incident` holds the Gemini key; `livekit-token` holds the LiveKit signing secret and "
-  "mints a short-lived join token for an allowlisted room; `process-face` holds the face service's "
-  "API key and writes match status back to Postgres under the caller's RLS; and `resolve-location` "
-  "answers public QR scans. The first three are configured with `verify_jwt = true`, so the "
-  "platform rejects unauthenticated calls before any of our code runs. The public resolver reads "
-  "data only through a `SECURITY DEFINER` function that returns a fixed set of columns marked "
-  "safe to disclose.")
+P("An APK can be unpacked with standard tools, so any key placed in the app has to be treated as "
+  "public. Keeping secrets off the phone is the main reason the four edge functions exist. "
+  "`classify-incident` holds the Gemini API key. `livekit-token` holds the LiveKit signing secret "
+  "and issues a join token, valid for 600 s, for rooms on an allowlist. `process-face` holds the "
+  "face service's API key and writes the match status back into Postgres with the caller's own "
+  "RLS permissions. `resolve-location` serves public QR scans. For the first three we set "
+  "`verify_jwt = true`, which makes the Supabase gateway turn away calls without a valid user "
+  "token before our function code even starts. The QR resolver is public by design, but it can "
+  "read data only through one `SECURITY DEFINER` SQL function that returns a fixed list of "
+  "columns we decided are safe to show.")
 H2("Offline-First Synchronisation")
-P("The cloud is the system of record, but it is never required at the moment an incident is "
-  "captured. Fig. 2 shows the path. The app validates the input, generates a `client_id` on the "
-  "device, writes the row to Room with state `PENDING_SYNC`, and shows it at once. A WorkManager job "
-  "with a network constraint later uploads pending rows with an upsert keyed on `client_id`. "
-  "Because the key is fixed before the first attempt, sending the same row twice cannot create a "
-  "second incident, so the job can retry freely. Failed attempts back off exponentially from 30 s, "
-  "a 15-minute periodic job covers anything missed, and the job is re-armed after a reboot.")
-FIG(sync_png, "Offline-first write path. The UI reads only from Room, so it behaves the same "
-    "online and offline; the cloud copy converges once connectivity returns.")
-P("Conflicts are settled by ownership. The server owns status, priority and assignment; the device "
-  "owns what the reporter typed. A local record still waiting to sync is never overwritten by an "
-  "older server copy. This is the eventual-consistency trade-off from Section II applied to a "
-  "concrete schema.")
+P("Recording an incident should never depend on the network. The write path is shown in Fig. 2. "
+  "After validating the form, the app creates a `client_id` on the phone, inserts the row into "
+  "Room with status `PENDING_SYNC`, and the incident appears on screen straight away. A WorkManager "
+  "job that only runs when a network is available then uploads pending rows with an upsert on "
+  "`client_id`. Since that ID exists before the first upload attempt, a retry after a timeout "
+  "updates the same row instead of creating a duplicate, and the job can retry as often as it "
+  "needs to. Retries back off exponentially from 30 s, a periodic job every 15 minutes picks up "
+  "anything left behind, and the work is scheduled again after the phone reboots.")
+FIG(sync_png, "Offline-first write path. The UI reads only from Room, so it works the same with "
+    "or without a network, and the cloud copy catches up after the phone reconnects.")
+P("Conflicting edits are decided by field ownership. Status, priority and assignment belong to the "
+  "server; the description and the other fields typed by the reporter belong to the device. A "
+  "local row that has not synced yet is never replaced by an older copy from the server. In "
+  "practice, this is where the eventual consistency from Section II shows up in our schema.")
 H2("Realtime Updates With Reconciliation")
-P("Assignments and status changes reach phones through Supabase Realtime, which turns "
-  "PostgreSQL's write-ahead log into row-change events on a WebSocket {ref:websocket}. A socket "
-  "on a moving phone drops often, so Realtime is treated as a hint and not as the source of truth. "
-  "Each time a channel returns to the subscribed state the client runs a reconciliation fetch to "
-  "pick up anything that changed while it was disconnected. Firebase Cloud Messaging {ref:fcm} "
-  "wakes a backgrounded app, and its payload carries only an incident ID and a type; the app then "
-  "fetches the real data from Postgres under RLS.")
+P("Status changes and new assignments reach the phones through Supabase Realtime, which reads "
+  "PostgreSQL's write-ahead log and sends row changes over a WebSocket {ref:websocket}. On a phone "
+  "moving through a crowd the socket disconnects often, so we do not rely on it alone. Whenever a "
+  "channel goes back to the subscribed state, the client fetches the latest rows to catch whatever "
+  "it missed during the gap. When the app is in the background, Firebase Cloud Messaging "
+  "{ref:fcm} wakes it up. The push payload carries just an incident ID and a type, and the app "
+  "loads the actual details from Postgres, where RLS still applies.")
 H2("Matching Where the Data Lives")
 P("When an incident needs a responder, the function `match_responder()` scores every available "
   "responder inside PostgreSQL and returns the best one. For incident *i* and responder *r*:")
@@ -470,27 +475,30 @@ P(f"with *d* in metres, and *P* = 0 if the responder's last fix is more than 15 
   f"the responder table never leaves the database and RLS never has to be widened so that a client "
   f"could read other people's positions.")
 H2("AI as an Optional Cloud Service")
-P("Gemini is called only from `classify-incident`, and only after the incident has already been "
-  "saved. The function asks for a structured response containing a category and a severity "
-  "from 1 to 5, validates it against a schema, and discards anything outside the allowed values. "
-  "Every failure, including timeouts, quota errors and malformed output, returns the same "
-  "\"no suggestion\" answer. On the device a deterministic priority engine applies the rules in "
-  "a fixed order: an SOS flag pins the incident to critical, medical and crowd-surge incidents get "
-  "a safety floor, and the AI hint may raise a score but never lower it. The system therefore "
-  "behaves correctly when the AI service is unavailable.")
+P("Gemini (`gemini-3.5-flash-lite`) is called only from `classify-incident`, and only once the "
+  "incident is already stored. We ask it for structured output with one of seven categories and a "
+  "severity from 1 to 5, check the reply against a schema, and throw away anything outside the "
+  "allowed values. Timeouts, quota errors and malformed JSON all produce the same \"no "
+  "suggestion\" result. Priority itself is decided on the phone by a rule engine that runs in a "
+  "fixed order: an SOS flag always makes the incident critical, medical and crowd-surge incidents "
+  "have a minimum priority, and the AI hint can raise the score but never lower it. If Gemini is "
+  "down, incidents still get a sensible priority from these rules alone.")
 H2("IaaS Where Serverless Does Not Fit")
-P("The Lost and Found desk compares a photo of a found person with photos attached to open "
-  "missing-person reports. The service detects faces with RetinaFace {ref:retinaface}, embeds them "
-  "with Facenet {ref:facenet}, and ranks candidates by cosine distance. It runs under Gunicorn in a "
-  "Docker container on an e2-class Compute Engine VM and keeps embeddings in MongoDB Atlas, apart "
-  "from the pilgrim records. The edge function is the only caller and authenticates with an API "
-  "key. Every result goes to a human for review; the system never declares a match on its own.")
+P("At the Lost and Found desk a volunteer photographs a person who has been found, and the service "
+  "compares that face with the photos on open missing-person reports. Faces are detected with "
+  "RetinaFace {ref:retinaface} and turned into embeddings with FaceNet {ref:facenet}, and "
+  "candidates are ranked by cosine distance (default cut-off 0.40). The service runs under "
+  "Gunicorn inside Docker on an e2-class Compute Engine VM. Embeddings are kept in MongoDB Atlas, "
+  "away from the pilgrim records in Postgres. Only `process-face` can call the service, using an "
+  "API key. What comes back is a short list of possible matches for a volunteer to check; the "
+  "system does not confirm a match by itself.")
 H2("Managed Real-Time Voice")
-P("The walkie-talkie feature uses WebRTC {ref:webrtc} through a LiveKit selective forwarding unit "
-  "{ref:livekit}. An SFU forwards each speaker's Opus stream instead of mixing them, so a small "
-  "instance carries many listeners. We first self-hosted LiveKit on a Compute Engine VM and later "
-  "moved to LiveKit Cloud, which provides TLS signalling (`wss://`) without us managing "
-  "certificates, a reserved IP or firewall rules.")
+P("For the walkie-talkie we use WebRTC {ref:webrtc} with a LiveKit selective forwarding unit (SFU) "
+  "{ref:livekit}. An SFU relays each speaker's Opus stream to the listeners without mixing the "
+  "audio, which keeps server load low even when a channel has many listeners. Our first version "
+  "ran a self-hosted LiveKit server on a Compute Engine VM. Getting secure WebSocket signalling to "
+  "work there meant looking after TLS certificates, a static IP and firewall rules ourselves, so "
+  "we moved to LiveKit Cloud, which gives `wss://` signalling out of the box.")
 
 # ================================================================= V. IMPLEMENTATION
 H1("Implementation and Deployment")
@@ -504,94 +512,100 @@ TABLE("Implementation Summary",
        ["Face service", "Python, Flask, Gunicorn, DeepFace, Docker Compose"],
        ["Languages", "English, Hindi, Marathi string resources"]],
       [0.95, 2.5])
-P("The whole back end is described in the repository. The schema exists only as migrations under "
-  "`supabase/migrations`; `supabase db push` applies them to the hosted project, and "
-  "`supabase db reset` rebuilds a local copy from nothing. Edge functions are deployed with "
-  "`supabase functions deploy`, and their secrets are set with `supabase secrets set`, which keeps "
-  "them out of git. The face service is deployed with `docker compose up -d --build` on the VM, and "
-  "its health check allows a 90-second start period because the first boot downloads the model "
-  "weights. The Android build reads only the public Supabase URL, the anon key and a "
-  "platform-restricted Maps key from a git-ignored `.env` file.")
-P("Keeping the infrastructure in code also helped the team. Several members worked on the "
-  "project at the same time, and because every schema change was a migration file, database changes "
-  "went through pull requests and review like any other code instead of being clicked into a shared "
+P("Everything on the back end is kept in the repository. The schema is defined only by the SQL "
+  "files in `supabase/migrations`: `supabase db push` applies them to the hosted project and "
+  "`supabase db reset` builds a fresh local copy. Edge functions go out with "
+  "`supabase functions deploy`, and their secrets are stored with `supabase secrets set`, so they "
+  "are never committed to git. On the VM the face service is started with "
+  "`docker compose up -d --build`; its health check allows a 90 s start period because the model "
+  "weights are downloaded on the first boot. The Android build reads only the public Supabase URL, "
+  "the anon key and an Android-restricted Maps key, all from a `.env` file that git ignores.")
+P("This also made team work easier. Four of us were changing the project at the same time, and "
+  "since every schema change was a migration file, database changes were reviewed in pull "
+  "requests like the rest of the code. Nobody had to edit tables by hand in the Supabase "
   "dashboard.")
-P("For a pilgrim without a phone, a volunteer or help desk scans a QR tag that holds only an opaque "
-  "token. The token is resolved on the server, so a lost or photographed tag reveals nothing "
-  "personal, and the resulting incident goes through the same pipeline as any other.")
+P("Pilgrims without a phone are handled through QR tags. A tag holds only a random token. A "
+  "volunteer or help desk scans it, the token is looked up on the server, and the incident created "
+  "from it follows the normal pipeline. If a tag is lost or someone photographs it, it gives away "
+  "no personal details.")
 
 # ================================================================= VI. RESULTS
 H1("Results and Evaluation")
 H2("Build and Tests")
 if total_tests:
-    P(f"A clean debug build of the client completed with the Gradle wrapper on JDK 21. The JVM unit "
-      f"test suite ran {total_tests} tests across 13 test classes ({len(suites)} nested suites), with {total_fail} "
-      f"failures" + (f" and {total_skip} skipped" if total_skip else "") + ". They cover the "
-      f"priority rules (including 18 cases that an SOS is always critical and 11 that AI can only "
-      f"raise a score), the responder-matching rules, role permissions, hotspot clustering, "
-      f"Lost and Found candidate ranking, dashboard metrics and parsing of edge-function responses.")
+    P(f"We made a clean debug build of the client with the Gradle wrapper on JDK 21. The JVM unit "
+      f"suite has {total_tests} tests in 13 test classes ({len(suites)} suites counting nested ones), "
+      f"and the run finished with {total_fail} failures" + (f" and {total_skip} skipped" if total_skip else "") +
+      f". The tests cover the priority rules (18 cases check that an SOS is always critical and 11 "
+      f"that the AI hint can only raise a score), responder matching, role permissions, hotspot "
+      f"clustering, ranking of Lost and Found candidates, dashboard metrics and parsing of "
+      f"edge-function responses.")
 else:
-    P("A clean debug build of the client completed with the Gradle wrapper on JDK 21.")
+    P("We made a clean debug build of the client with the Gradle wrapper on JDK 21.")
 H2("Security Checks Against the Live Project")
-P("We probed the deployed project directly rather than through the app. An anonymous read of the "
-  "`incidents` table through PostgREST was refused with HTTP 401 and a Postgres permission error. "
-  "Calls to `classify-incident`, `livekit-token` and `process-face` without a user JWT were "
-  "rejected with 401 by the platform gateway. The public resolver accepted an unauthenticated "
-  "request, as intended, and returned 404 for an unknown token without revealing anything else. "
-  "Finally, we unpacked the debug APK and searched it for the LiveKit key and secret, the "
-  "face-service key and the string `service_role`; none of them was present.")
+P("To test the security model we sent requests straight to the deployed project, without going "
+  "through the app. Reading the `incidents` table through PostgREST as an anonymous user returned "
+  "HTTP 401 with a Postgres permission error. Calling `classify-incident`, `livekit-token` or "
+  "`process-face` without a user JWT got a 401 from the Supabase gateway. The public resolver "
+  "answered an unauthenticated request as expected, and for a made-up token it returned 404 and "
+  "nothing more. We also unpacked the debug APK and searched it for the LiveKit key and secret, "
+  "the face-service key and the string `service_role`. None of them turned up.")
 H2("Latency")
-P("Table III and Fig. 3 show round-trip times to the live services, measured from a home broadband "
-  "connection in Pune with twelve requests per endpoint. The first request is shown separately "
-  "because it includes DNS, TCP and TLS setup and, for functions, a possible cold start "
-  "{ref:coldstart}.")
+P("Table III and Fig. 3 give the round-trip times to the live services. We measured them from a "
+  "home broadband connection in Pune, sending twelve requests to each endpoint. The first request "
+  "is listed on its own since it includes the DNS lookup, the TCP and TLS handshakes and, for edge "
+  "functions, a possible cold start {ref:coldstart}.")
 TABLE("Measured Round-Trip Time (ms)",
       ["Endpoint", "First", "Median", "p90", "HTTP"],
       [[r[0], str(r[1]), str(r[2]), str(r[3]), r[4]] for r in LAT],
       [1.35, 0.5, 0.55, 0.45, 0.45], align=["l", "c", "c", "c", "c"])
-FIG(lat_png, "Round-trip time to each cloud endpoint. Bars: warm median; whiskers: p90; "
-    "crosses: first request of the run.")
-P("Warm requests settled between roughly 130 and 370 ms. The gateway that rejects a missing JWT "
-  "answered fastest, since it does no database work. The resolver, which starts a Deno isolate and "
-  "calls a SQL function, came in at 247 ms. First requests were two to three times slower. A volunteer "
-  "never waits for any of these, because the write goes to Room first and the upload happens in the "
-  "background. The assignment notification is the latency that actually affects people, and it "
-  "stays well under a second on a working connection.")
+FIG(lat_png, "Round-trip time per endpoint: bars show the warm median, whiskers the p90 and "
+    "crosses the first request of the run.")
+P("Warm medians fell between about 130 and 370 ms. The JWT gate was quickest (128 ms) because it "
+  "rejects the call before any database work. The QR resolver, which has to start a Deno isolate "
+  "and run a SQL function, had a median of 247 ms. First requests took two to three times longer "
+  "than warm ones. A volunteer filing a report never sees these delays, since the write goes to "
+  "Room and the upload runs in the background. The delay people do notice is how long an "
+  "assignment takes to reach a responder, and with a working connection that stays under one "
+  "second.")
 H2("Operational Observations")
-P("The face-matching VM is the part of the system that needed the most attention. Its external IP is "
-  "ephemeral and changes if the instance is stopped, and a stopped VM simply makes the Lost and "
-  "Found matcher unavailable. During our final checks the VM was not answering while every managed "
-  "endpoint was. Because the face service sits behind `process-face`, which turns a failed call into "
-  "a \"service unavailable\" status, an outage there disables only Lost and Found matching and "
-  "leaves incident reporting untouched. The managed services, by contrast, needed no attention at all. This "
-  "difference between IaaS and BaaS was the most practical lesson of the project.")
+P("Of all the components, the face-matching VM needed the most looking after. Its external IP is "
+  "ephemeral and changes whenever the instance is stopped and started, and while it is stopped "
+  "Lost and Found matching is simply unavailable. During our last round of checks the VM was not "
+  "responding even though every managed endpoint was. The app reaches the face service only "
+  "through `process-face`, which turns a failed call into a \"service unavailable\" status, so the "
+  "outage affected matching alone; reporting and assignment carried on normally. We never had to "
+  "touch the Supabase, LiveKit or Google services to keep them running. For us this was the "
+  "clearest practical difference between running our own VM and renting managed services.")
 
 # ================================================================= VII. LIMITATIONS
 H1("Limitations and Future Work")
 BULLETS([
-    "The face service runs on a single VM over plain HTTP. Moving it behind an HTTPS load balancer, "
-    "or onto Cloud Run with a GPU-free CPU image, would add TLS, autoscaling and scale-to-zero.",
-    "The Supabase project lives in one region. A Wari-season deployment should pin it to the "
+    "The face service is a single VM serving plain HTTP. Putting it behind an HTTPS load balancer, "
+    "or moving the CPU image to Cloud Run, would give it TLS, autoscaling and scale-to-zero.",
+    "The Supabase project is in one region. For an actual Wari season we would move it to the "
     "Mumbai region and add read replicas for the organiser dashboards.",
-    "Push-to-talk stops when the app is backgrounded because there is no foreground service yet.",
-    "The face-match threshold is an engineering default and has not been tuned on real Wari photos.",
-    "SMS and IVR fallbacks for areas with no data connection are left as future scope.",
+    "Push-to-talk stops when the app goes to the background, since we have not added a foreground "
+    "service yet.",
+    "The face-match cut-off of 0.40 is a default we picked, not a value tuned on real Wari "
+    "photographs.",
+    "Stretches with no mobile data would need SMS or IVR fallbacks, which we have not built.",
 ])
 
 # ================================================================= VIII. CONCLUSION
 H1("Conclusion")
-P("VARI Sahayak shows that a small student team can field a system with authentication, a "
-  "relational database, realtime updates, push notifications, AI assistance, biometric search and "
-  "live voice by renting each piece as a managed cloud service. The cloud model also suited the "
-  "event's short, intense season. The design work that remained was mainly deciding where each "
-  "responsibility should sit: authorisation in the database, secrets in functions, matching next "
-  "to the data, heavy computer vision on a VM, and the first copy of every incident on the phone. "
-  "Following these decisions consistently is what lets the system keep working when the network "
-  "along the route does not.")
+P("With VARI Sahayak, a team of four students was able to deploy sign-in, a relational database, "
+  "live updates, push notifications, AI-assisted triage, face search and group voice while running "
+  "only one server of our own, by renting each part from a cloud provider. Pay-per-use pricing "
+  "also fits an event that is busy for three weeks a year. Most of our design effort went into "
+  "deciding where each responsibility belongs: access rules in the database, secrets in edge "
+  "functions, matching next to the responder data, face recognition on a VM, and the first copy "
+  "of every incident on the phone. Holding to these choices is what lets volunteers keep "
+  "reporting incidents on the stretches of the route where the network gives out.")
 
 H1_plain("Acknowledgment")
-P("The authors thank the Department of CSE (AI & ML), Vishwakarma Institute of Technology, Pune, "
-  "for its guidance and support during this work.")
+P("We are grateful to the Department of Computer Science and Engineering (AI & ML) at VIT Pune "
+  "for supporting this project.")
 
 # ================================================================= REFERENCES
 H1_plain("References")
