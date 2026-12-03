@@ -54,7 +54,7 @@ const ROUTES = {
  */
 const REGISTER_TIMEOUT_MS = 45_000
 const MATCH_TIMEOUT_MS = 45_000
-const DETECT_TIMEOUT_MS = 15_000
+const DETECT_TIMEOUT_MS = 45_000
 
 /** Mirrors `FaceMatchStatus` in the Android domain model. The wire names are the contract. */
 type Status =

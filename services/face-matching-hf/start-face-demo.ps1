@@ -25,6 +25,9 @@ $env:TF_USE_LEGACY_KERAS = "1"
 $env:DEEPFACE_HOME = Join-Path $Here ".deepface"
 $env:FACE_STORE_PATH = Join-Path $Here "store\faces.json"
 $env:PYTHONUNBUFFERED = "1"
+# RetinaFace is a second TensorFlow model; on an 8 GB laptop loading it next to Facenet runs
+# out of memory and the server is killed mid-request. OpenCV detection is light and fast.
+$env:FACE_RECOGNITION_DETECTOR = "opencv"
 
 $logs = Join-Path $Here "logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
