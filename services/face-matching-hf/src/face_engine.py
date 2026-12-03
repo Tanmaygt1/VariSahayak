@@ -101,12 +101,16 @@ def embeddings_for_registration(image: np.ndarray) -> list[float]:
         settings.registration_detector,
         enforce_detection=True,
     )
-    if len(objects) != 1:
-        raise FaceValidationError(
-            "Registration image must contain exactly one detectable face"
-        )
+    if not objects:
+        raise FaceValidationError("Registration image must contain a detectable face")
 
-    embeddings = [objects[0]["embedding"]]
+    # Phone photos taken in a crowd often catch a bystander in the background. The
+    # subject is the largest face in the frame, so register that one.
+    def _area(item):
+        box = item.get("facial_area", {})
+        return box.get("w", 0) * box.get("h", 0)
+
+    embeddings = [max(objects, key=_area)["embedding"]]
 
     for variant in _augment_variants(image):
         try:

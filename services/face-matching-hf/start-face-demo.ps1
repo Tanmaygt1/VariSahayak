@@ -25,9 +25,17 @@ $env:TF_USE_LEGACY_KERAS = "1"
 $env:DEEPFACE_HOME = Join-Path $Here ".deepface"
 $env:FACE_STORE_PATH = Join-Path $Here "store\faces.json"
 $env:PYTHONUNBUFFERED = "1"
-# RetinaFace is a second TensorFlow model; on an 8 GB laptop loading it next to Facenet runs
-# out of memory and the server is killed mid-request. OpenCV detection is light and fast.
-$env:FACE_RECOGNITION_DETECTOR = "opencv"
+# RetinaFace is a second large TensorFlow model; on an 8 GB laptop loading it next to Facenet
+# runs out of memory and the server is killed mid-request. OpenCV's Haar detector is light but
+# marks shirts and backgrounds as faces on real phone selfies. MTCNN is small and accurate.
+$env:FACE_REGISTRATION_DETECTOR = "mtcnn"
+$env:FACE_RECOGNITION_DETECTOR = "mtcnn"
+# Each extra augmented copy costs a full detect + embed pass; 8 made one registration take
+# about a minute on this laptop, past face-bridge's 45 s budget. 2 keeps it near 20 s.
+$env:AUGMENTATIONS_PER_PHOTO = "2"
+# Measured on real phone selfies: same person 0.16, two different people 0.38. 0.40 let the
+# second through, so the cut-off is tightened.
+$env:FACE_MATCH_TOLERANCE = "0.30"
 
 $logs = Join-Path $Here "logs"
 New-Item -ItemType Directory -Force $logs | Out-Null
