@@ -20,6 +20,9 @@ class FaceValidationError(ValueError):
     """Image does not satisfy the face-count requirement."""
 
 
+MAX_SIDE = 960
+
+
 def decode_image(data: bytes) -> np.ndarray:
     if not data:
         raise BadImage("Image data is empty")
@@ -28,6 +31,14 @@ def decode_image(data: bytes) -> np.ndarray:
     image = cv2.imdecode(array, cv2.IMREAD_COLOR)
     if image is None:
         raise BadImage("Could not decode image bytes")
+
+    # Phone photos arrive at 2-3 megapixels. Face detection gains nothing from that, but
+    # its image pyramid costs memory in proportion, which on an 8 GB laptop is the
+    # difference between answering and being killed mid-request.
+    longest = max(image.shape[:2])
+    if longest > MAX_SIDE:
+        scale = MAX_SIDE / longest
+        image = cv2.resize(image, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
 
     # Preserve the behavior of the supplied prototype: face processing uses
     # grayscale converted back to 3-channel BGR.

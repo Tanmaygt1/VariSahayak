@@ -43,7 +43,7 @@ New-Item -ItemType Directory -Force $logs | Out-Null
 Write-Host "Starting face service on port $Port (first start loads the models, about 1 minute)..."
 $py = Join-Path $Here ".venv\Scripts\python.exe"
 $svc = Start-Process -FilePath $py -WorkingDirectory $Here -PassThru -NoNewWindow `
-    -ArgumentList "-m", "waitress", "--host=127.0.0.1", "--port=$Port", "--threads=4", "wsgi:app" `
+    -ArgumentList "-m", "waitress", "--host=127.0.0.1", "--port=$Port", "--threads=1", "wsgi:app" `
     -RedirectStandardOutput (Join-Path $logs "service.out.log") -RedirectStandardError (Join-Path $logs "service.err.log")
 
 $ok = $false
