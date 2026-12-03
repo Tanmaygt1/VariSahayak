@@ -1,15 +1,17 @@
 package com.varisahayak.core.di
 
 import com.varisahayak.core.common.DispatcherProvider
+import com.varisahayak.core.walkie.DisabledWalkieController
 import com.varisahayak.core.walkie.LiveKitWalkieController
+import com.varisahayak.core.walkie.RadioFeature
 import com.varisahayak.core.walkie.WalkieController
-import dagger.Binds
 import dagger.Module
 import dagger.Provides
 import dagger.hilt.InstallIn
 import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.SupervisorJob
+import javax.inject.Provider
 import javax.inject.Qualifier
 import javax.inject.Singleton
 
@@ -36,26 +38,15 @@ object WalkieProvidesModule {
     @ApplicationScope
     fun provideApplicationScope(dispatchers: DispatcherProvider): CoroutineScope =
         CoroutineScope(SupervisorJob() + dispatchers.default)
-}
-
-@Module
-@InstallIn(SingletonComponent::class)
-abstract class WalkieBindsModule {
 
     /**
-     * The real transport: LiveKit over a self-hosted server.
-     *
-     * Bound unconditionally, including when LIVEKIT_URL is unset. Falling back to
-     * SimulatedWalkieController in that case would be the wrong kind of graceful: the
-     * simulator reports the channel as Connected and leaves push-to-talk enabled, so a
-     * misconfigured build would hand a volunteer a live-looking button that carries
-     * nothing. LiveKitWalkieController reports NotConfigured instead, and the widget says
-     * the radio is unavailable.
-     *
-     * SimulatedWalkieController stays in the tree for UI work with no server to hand.
-     * Swapping to it is this one line.
+     * The radio transport. While [RadioFeature.ENABLED] is off, the disabled controller is
+     * bound and the LiveKit one is never created, so nothing reaches the token function.
      */
-    @Binds
+    @Provides
     @Singleton
-    abstract fun bindWalkieController(impl: LiveKitWalkieController): WalkieController
+    fun provideWalkieController(
+        liveKit: Provider<LiveKitWalkieController>,
+        disabled: DisabledWalkieController,
+    ): WalkieController = if (RadioFeature.ENABLED) liveKit.get() else disabled
 }

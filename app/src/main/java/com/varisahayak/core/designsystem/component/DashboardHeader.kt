@@ -124,15 +124,17 @@ fun DashboardHeader(
                     )
                 }
 
-                HeaderIconButton(
-                    icon = Icons.Filled.Podcasts,
-                    contentDescription = stringResource(
-                        if (walkieActive) R.string.walkie_hide else R.string.walkie_show,
-                    ),
-                    onClick = onWalkie,
-                    tint = if (walkieActive) colors.onBrandSubtle else colors.textSecondary,
-                    container = if (walkieActive) colors.brandSubtle else colors.cardSurface,
-                )
+                if (com.varisahayak.core.walkie.RadioFeature.ENABLED) {
+                    HeaderIconButton(
+                        icon = Icons.Filled.Podcasts,
+                        contentDescription = stringResource(
+                            if (walkieActive) R.string.walkie_hide else R.string.walkie_show,
+                        ),
+                        onClick = onWalkie,
+                        tint = if (walkieActive) colors.onBrandSubtle else colors.textSecondary,
+                        container = if (walkieActive) colors.brandSubtle else colors.cardSurface,
+                    )
+                }
 
                 SosHeaderButton(onClick = onSos)
             }

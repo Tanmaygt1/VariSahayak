@@ -94,7 +94,7 @@ fun FloatingTopBar(
                     onSelect = onLocaleChange,
                 )
 
-                if (showDetails) {
+                if (showDetails && com.varisahayak.core.walkie.RadioFeature.ENABLED) {
                     WalkieToggle(
                         enabled = walkieEnabled,
                         onClick = onToggleWalkie,
